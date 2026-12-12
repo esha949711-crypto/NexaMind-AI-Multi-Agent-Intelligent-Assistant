@@ -1,4 +1,4 @@
-# NexaMind AI – Multi-Agent Intelligent Assistant
+🌌 NexaMind AI – Multi-Agent Intelligent Assistant
 
 **One Intelligence. Multiple Possibilities.**
 
