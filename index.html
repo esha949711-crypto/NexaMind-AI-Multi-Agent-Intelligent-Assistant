@@ -2065,27 +2065,44 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       if (!mdText) return '';
       let source = String(mdText);
 
-      // Convert standalone square-bracketed equation lines sometimes returned by the model.
-      source = source.replace(/^\s*\[\s*([\s\S]*?)\s*\]\s*$/gm, (match, equation) => {
-        return /(?:=|\\frac|\\sqrt|\\pm|\\sum|\\int|\\lim|\\alpha|\\beta|\\quad|\\left|\\right|\\begin|\\text)/.test(equation)
-          ? '\n\\[' + equation.trim() + '\\]\n'
+      // Some model responses double-escape TeX delimiters. Normalize them first.
+      source = source.replace(/\\\\([()[\\]])/g, '\\$1');
+
+      // Normalize common math formats into MathJax delimiters.
+      source = source.replace(/^([ \\t]*)\\[([ \\t]*)([^\\n]*?)([ \\t]*)\\]([ \\t]*)$/gm, (match, a, b, equation, c, d) => {
+        return /(?:=|\\\\frac|\\\\sqrt|\\\\pm|\\\\sum|\\\\int|\\\\lim|\\\\alpha|\\\\beta|\\\\cdot|\\\\times|\\\\div)/.test(equation)
+          ? a + '\\\\[ ' + equation.trim() + ' \\\\]' + d
+          : match;
+      });
+      source = source.replace(/^([ \\t]*)\\[([ \\t]*)([^\\n]*?)([ \\t]*)\\]([ \\t]*)$/gm, (match, a, b, equation, c, d) => {
+        return /(?:=|\\\\frac|\\\\sqrt|\\\\pm|\\\\sum|\\\\int|\\\\lim|\\\\alpha|\\\\beta|\\\\cdot|\\\\times|\\\\div)/.test(equation)
+          ? a + '\\\\[ ' + equation.trim() + ' \\\\]' + d
           : match;
       });
 
-      // Protect TeX delimiters from Markdown parsing, then restore them for MathJax.
+      // Convert single-line dollar math to MathJax syntax when present.
+      source = source.replace(/\\$\\$([\\s\\S]+?)\\$\\$/g, (m, equation) => '\\\\[ ' + equation.trim() + ' \\\\]');
+      source = source.replace(/(^|[^\\\\])\\$([^\\n$]+)\\$(?!\\$)/g, (m, prefix, equation) => prefix + '\\\\(' + equation.trim() + '\\\\)');
+
+      // Keep math out of Markdown parsing. Display expressions are restored as
+      // block elements so Markdown cannot split or corrupt their delimiters.
       const mathSegments = [];
-      source = source.replace(/\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)/g, (match) => {
+      source = source.replace(/\\\\\\[([\\s\\S]*?)\\\\\\]|\\\\\\(([\\s\\S]*?)\\\\\\)/g, (match) => {
+        const isDisplay = match.startsWith('\\\\[');
         const token = 'NEXAMATHSEGMENT' + mathSegments.length + 'TOKEN';
-        mathSegments.push(match);
-        return token;
+        mathSegments.push({ token, markup: isDisplay
+          ? '<div class="math-display">' + match + '</div>'
+          : match });
+        return '\\n' + token + '\\n';
       });
 
       let html = window.marked
         ? marked.parse(source)
-        : '<p>' + escapeHtml(source).replace(/\n/g, '<br>') + '</p>';
+        : '<p>' + escapeHtml(source).replace(/\\n/g, '<br>') + '</p>';
 
-      mathSegments.forEach((segment, index) => {
-        html = html.replace('NEXAMATHSEGMENT' + index + 'TOKEN', segment);
+      mathSegments.forEach(({ token, markup }) => {
+        html = html.replace('<p>' + token + '</p>', markup);
+        html = html.replace(token, markup);
       });
       return html;
     }
@@ -2914,8 +2931,11 @@ Write the answer in a polished, readable solution-book style. Correctness and un
 
       container.scrollTop = container.scrollHeight;
       refreshIcons();
-      if (window.MathJax && window.MathJax.typesetPromise) {
-        MathJax.typesetPromise([container]).catch(() => {});
+      if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
+        MathJax.startup.promise.then(() => {
+          if (MathJax.typesetClear) MathJax.typesetClear([container]);
+          return MathJax.typesetPromise([container]);
+        }).catch(() => {});
       }
     }
 
