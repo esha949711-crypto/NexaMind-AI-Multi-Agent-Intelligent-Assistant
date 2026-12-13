@@ -399,8 +399,8 @@
   <script>
     window.MathJax = {
       tex: {
-        inlineMath: [['\\\\(', '\\\\)']],
-        displayMath: [['\\\\[', '\\\\]']],
+        inlineMath: [['\(', '\)']],
+        displayMath: [['\[', '\]']],
         processEscapes: false
       },
       options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] },
@@ -2065,30 +2065,31 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       if (!mdText) return '';
       let source = String(mdText);
 
-      // Convert standalone square-bracketed equations sometimes returned by the model.
-      source = source.replace(/^\\s*\\[\\s*([\\s\\S]*?)\\s*\\]\\s*$/gm, (match, equation) => {
-        return /(?:=|\\\\frac|\\\\sqrt|\\\\pm|\\\\sum|\\\\int|\\\\lim|\\\\alpha|\\\\beta|\\\\quad|\\\\left|\\\\right|\\\\begin|\\\\text)/.test(equation)
-          ? `\\n\\\\[${equation.trim()}\\\\]\\n`
+      // Convert standalone square-bracketed equation lines sometimes returned by the model.
+      source = source.replace(/^\s*\[\s*([\s\S]*?)\s*\]\s*$/gm, (match, equation) => {
+        return /(?:=|\\frac|\\sqrt|\\pm|\\sum|\\int|\\lim|\\alpha|\\beta|\\quad|\\left|\\right|\\begin|\\text)/.test(equation)
+          ? '\n\\[' + equation.trim() + '\\]\n'
           : match;
       });
 
       // Protect TeX delimiters from Markdown parsing, then restore them for MathJax.
       const mathSegments = [];
-      source = source.replace(/\\\\\\[([\\s\\S]*?)\\\\\\]|\\\\\\(([\\s\\S]*?)\\\\\\)/g, (match) => {
-        const token = `NEXAMATHSEGMENT${mathSegments.length}TOKEN`;
+      source = source.replace(/\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)/g, (match) => {
+        const token = 'NEXAMATHSEGMENT' + mathSegments.length + 'TOKEN';
         mathSegments.push(match);
         return token;
       });
 
       let html = window.marked
         ? marked.parse(source)
-        : `<p>${escapeHtml(source).replace(/\\n/g, '<br>')}</p>`;
+        : '<p>' + escapeHtml(source).replace(/\n/g, '<br>') + '</p>';
 
       mathSegments.forEach((segment, index) => {
-        html = html.replace(`NEXAMATHSEGMENT${index}TOKEN`, segment);
+        html = html.replace('NEXAMATHSEGMENT' + index + 'TOKEN', segment);
       });
       return html;
     }
+
     function copyCodeBlock(codeId) {
       const el = document.getElementById(codeId);
       if (!el) return;
