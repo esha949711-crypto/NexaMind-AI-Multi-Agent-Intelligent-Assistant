@@ -64,6 +64,8 @@ The design focuses on readability, visual consistency, modern dashboard componen
 - Lucide Icons – Interface icons
 - Marked.js – Markdown rendering
 - Google Fonts – Inter and JetBrains Mono typography
+- Vercel Serverless Functions – Secure server-side Gemini API proxy
+- Gemini 2.5 Flash – Language model inference
 
 ## 📁 Project Structure
 
@@ -88,13 +90,17 @@ git clone YOUR_GITHUB_REPOSITORY_URL
 cd NexaMind-AI
 ```
 
-### 3. Run the Application
+### 3. Run and Deploy
 
-Open `index.html` in your web browser.
+For the complete AI chat functionality, deploy the repository to Vercel. Vercel serves `index.html` and the serverless endpoint in `api/chat.js`.
 
-You can also use the **Live Server** extension in Visual Studio Code.
+1. Import this GitHub repository into Vercel.
+2. In **Project Settings → Environment Variables**, add `GEMINI_API_KEY` with your Gemini API key.
+3. Enable the variable for the deployment environment you use.
+4. Redeploy the project after saving the variable.
+5. Open the deployed site and test a new question, a follow-up, and a different-topic question.
 
-No Python environment or package installation is required to open the current frontend version.
+Opening `index.html` directly or through a static-only host will display the interface, but the `/api/chat` endpoint requires Vercel Functions.
 
 ## ⚙️ Application Architecture
 
@@ -106,7 +112,11 @@ The interface demonstrates a multi-agent workflow through the following conceptu
 4. The workspace provides the conversational interface.
 5. Conversation management organizes session threads.
 
-**Implementation note:** The current project is a frontend interface and interactive prototype. Actual AI-generated responses, real multi-agent orchestration, persistent conversation storage, and live model execution require a connected backend and configured AI model API.
+**AI implementation:** The chat interface calls the server-side Vercel Function at `/api/chat`. The function sends requests to Gemini 2.5 Flash and keeps the API key on the server. Single-agent and multi-agent chat use explicit accuracy and latest-question instructions. Conversation history is supplied for genuine follow-ups, while self-contained new questions are prioritized.
+
+**Deployment requirement:** Set `GEMINI_API_KEY` in Vercel → Project Settings → Environment Variables for the Production (and Preview, if needed) environment, then redeploy. Never place the key in `index.html` or commit it to GitHub. Without this environment variable, chat requests return a clear configuration error instead of a fabricated fallback answer.
+
+Conversation data currently lives in browser memory for the active page session; persistent cross-device chat storage and user accounts are not included.
 
 ## 🔐 Security & Responsible AI
 
