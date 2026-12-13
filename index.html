@@ -2899,29 +2899,25 @@
       }
     }
 
-    async function callGeminiWithRetry(payload, maxRetries = 3) {
-      const apiKey = "";
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-
+    async function callGeminiWithRetry(payload, maxRetries = 2) {
+      let lastError;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          const response = await fetch(apiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+          const response = await fetch('/api/chat', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-          }
-          const result = await response.json();
-          const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (text) return text;
-          throw new Error('Empty response candidate');
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || `AI service returned HTTP ${response.status}`);
+          if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('The AI service returned an empty response.');
+          return result.text.trim();
         } catch (err) {
-          if (attempt === maxRetries) throw err;
-          await new Promise(res => setTimeout(res, 1000 * Math.pow(2, attempt)));
+          lastError = err;
+          if (attempt === maxRetries) break;
+          await new Promise(res => setTimeout(res, 700 * Math.pow(2, attempt)));
         }
       }
+      throw lastError || new Error('Unable to reach the AI service.');
     }
 
     function buildSmartFollowUps(agentId, userText) {
@@ -2972,7 +2968,11 @@
       }
 
       // Single-Agent Specialist Execution
-      const isFollowUp = conv.messages.length > 2 && classification.agent.id === 'general' && userText.split(' ').length <= 10;
+      const priorUserMessages = conv.messages.slice(0, -1).filter(m => m.role === 'user');
+      const isFollowUp = priorUserMessages.length > 0 &&
+        classification.agent.id === 'general' &&
+        userText.trim().split(/\\s+/).length <= 8 &&
+        /^(and|also|what about|why|how about|explain|continue|make it|change it|that|this|it|same|shorter|longer|translate|rewrite|expand|simplify)\\b/i.test(userText.trim());
       const chosenAgent = state.routingMode === 'manual'
         ? SPECIALIST_AGENTS[state.manualAgentId]
         : (isFollowUp ? SPECIALIST_AGENTS[conv.agentId] : classification.agent);
@@ -3007,10 +3007,13 @@
       container.scrollTop = container.scrollHeight;
       refreshIcons();
 
-      const contents = conv.messages.map(m => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.role === 'user' ? m.text : (m.rawText || '') }]
-      }));
+      const contents = conv.messages
+        .filter(m => m.role === 'user' || m.role === 'assistant')
+        .slice(-24)
+        .map(m => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: m.role === 'user' ? m.text : (m.rawText || '') }]
+        }));
 
       const tempMap = {
         'Gemini 3 Flash • Balanced': 0.7,
@@ -3022,7 +3025,15 @@
         contents,
         systemInstruction: {
           parts: [{
-            text: `${chosenAgent.systemInstruction} Maintain natural multi-turn conversational continuity with prior messages in the thread. Format your response cleanly with Markdown.`
+            text: `You are NexaMind AI, a careful and accurate assistant. Specialist role: ${chosenAgent.systemInstruction}
+
+CRITICAL RESPONSE RULES:
+1. Answer the LATEST user message as the main task. Never repeat an earlier answer instead of answering the new question.
+2. Use earlier conversation only when the latest message clearly refers to it. If the latest message is self-contained or changes topic, treat it as a NEW question and do not bring in unrelated old context.
+3. Follow the exact request, requested format, language, and level of detail. Do not add unrelated sections or unsolicited suggestions.
+4. Accuracy first: do not invent facts, sources, calculations, citations, code behavior, or capabilities. If uncertain or missing information, say so plainly.
+5. For calculations, show enough working to verify the result. For code, state assumptions and do not claim it was tested unless it was.
+6. Keep simple requests concise; provide detailed steps only when requested. Format clearly in Markdown.`
           }]
         },
         generationConfig: {
@@ -3055,15 +3066,13 @@
           renderChatMessages(conv);
         }
       } catch (err) {
-        const fallbackText = buildFallbackMarkdown(chosenAgent.id, userText);
         conv.messages.push({
-          role: 'assistant',
-          agentId: chosenAgent.id,
-          confidence: state.routingMode === 'auto' ? classification.confidence : 'Manual Selection',
-          reason: state.routingMode === 'auto' ? classification.reason : `Manually routed to ${chosenAgent.name}`,
-          rawText: fallbackText,
-          followUps: buildSmartFollowUps(chosenAgent.id, userText)
+          role: 'assistant', agentId: chosenAgent.id, confidence: 'Service issue',
+          reason: 'The model request did not complete; no generated answer was substituted.',
+          rawText: `**I couldn't generate a reliable answer.** ${escapeHtml(err.message || 'The AI service is unavailable.')}\\n\\nPlease configure GEMINI_API_KEY in Vercel Project Settings → Environment Variables, redeploy, and try again.`,
+          followUps: []
         });
+        document.getElementById('chat-routing-trace').textContent = 'AI request failed — no fallback answer was presented.';
         renderChatMessages(conv);
       } finally {
         state.isGenerating = false;
@@ -3153,7 +3162,7 @@
         }],
         systemInstruction: {
           parts: [{
-            text: 'You are the NexaMind Swarm Lead Synthesizer. Integrate all specialist contributions seamlessly into a unified, authoritative, well-formatted Markdown response without redundant filler.'
+            text: 'You are the NexaMind Swarm Lead Synthesizer. Answer only the original user request. Integrate relevant specialist findings without unrelated content. Never invent missing findings, sources, calculations, or code behavior. If a specialist failed, state that its part could not be completed rather than guessing. Keep the answer proportionate to the request and use clear Markdown.'
           }]
         },
         generationConfig: { temperature: 0.5 }
