@@ -3069,7 +3069,7 @@ CRITICAL RESPONSE RULES:
         conv.messages.push({
           role: 'assistant', agentId: chosenAgent.id, confidence: 'Service issue',
           reason: 'The model request did not complete; no generated answer was substituted.',
-          rawText: `**I couldn't generate a reliable answer.** ${escapeHtml(err.message || 'The AI service is unavailable.')}\\n\\nPlease configure GEMINI_API_KEY in Vercel Project Settings → Environment Variables, redeploy, and try again.`,
+          rawText: `**I couldn't generate a reliable answer.**\\n\\n${escapeHtml(err.message || 'The AI service is unavailable.')}\\n\\nPlease try again in a moment. If the issue continues, contact the site administrator.`,
           followUps: []
         });
         document.getElementById('chat-routing-trace').textContent = 'AI request failed — no fallback answer was presented.';
