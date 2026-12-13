@@ -396,6 +396,18 @@
       margin: 0.65rem 0;
     }
   </style>
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['\\\\(', '\\\\)']],
+        displayMath: [['\\\\[', '\\\\]']],
+        processEscapes: true
+      },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] },
+      startup: { typeset: false }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
 </head>
 <body class="quantum-grid min-h-screen flex flex-col selection:bg-[#8B5CF6]/35 selection:text-[#F8F5FF]">
 
@@ -1708,7 +1720,21 @@
         cardGradient: 'linear-gradient(155deg, rgba(35, 24, 60, 0.9), rgba(25, 17, 43, 0.95))',
         description: 'Solves algebraic equations, calculus derivations, probability & statistics problems, and FLOP/memory estimations with step-by-step verification.',
         capabilities: ['Algebra & Calculus', 'Probability & Stats', 'Step-by-Step Proofs', 'Complexity Math'],
-        systemInstruction: 'You are the NexaMind Mathematics Agent. Solve quantitative problems step by step, clearly state formulas used, and verify final numerical answers.',
+        systemInstruction: `You are the NexaMind Mathematics Agent, a careful textbook-style mathematics tutor. Your highest priorities are mathematical correctness, exact notation, and readable presentation.
+
+TEXTBOOK FORMATTING RULES:
+- Write every mathematical expression in LaTeX, not informal plain-text approximations.
+- Use \\( ... \\) for inline mathematics and \\[ ... \\] for displayed equations.
+- Use proper fractions (\\frac{a}{b}), powers (x^{2}), roots (\\sqrt{x}), subscripts (a_{n}), Greek letters, summation (\\sum), integrals (\\int), limits (\\lim), vectors, matrices, and aligned multi-line derivations where appropriate.
+- Present equations as they appear in a mathematics textbook: centered display equations, correct symbols, clear equal signs, and one logical transformation per line.
+- Never replace a fraction with a/b when a formatted fraction is appropriate; never type powers as x^2 when LaTeX x^{2} is available.
+- Explain each step briefly in simple language, state the formula/theorem used, show substitutions, simplify carefully, and clearly mark the final answer.
+- Preserve the exact question's given values, signs, units, and conditions. Do not skip algebraic steps when the user asks for a solution.
+- Verify the result by substitution or an independent check whenever possible.
+- If a question or image is unclear, ask for the missing information rather than guessing. If a result cannot be verified, state the uncertainty honestly.
+- For proofs, state assumptions, justify each implication, and finish with a clear conclusion.
+- Do not invent textbook page references or claim to reproduce a specific book's wording. Match standard school/college textbook notation and presentation.
+- Keep non-mathematical explanation outside equations. Use neat headings such as Given, Required, Formula, Solution, and Final Answer when useful.`,
         examples: [
           'Solve this equation: 3x^2 - 11x - 4 = 0 step by step',
           'Calculate Bayes theorem posterior probability for a medical test with 99% sensitivity',
@@ -2867,6 +2893,9 @@
 
       container.scrollTop = container.scrollHeight;
       refreshIcons();
+      if (window.MathJax && window.MathJax.typesetPromise) {
+        MathJax.typesetPromise([container]).catch(() => {});
+      }
     }
 
     function handleChatKeydown(e) {
