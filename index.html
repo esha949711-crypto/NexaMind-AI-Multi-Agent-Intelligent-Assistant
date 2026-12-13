@@ -2065,40 +2065,35 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       if (!mdText) return '';
       let source = String(mdText);
 
-      // Some model responses double-escape TeX delimiters. Normalize them first.
-      source = source.replace(/\\\\([()[\\]])/g, '\\$1');
+      // Normalize accidentally double-escaped TeX delimiters.
+      source = source.replace(/\\\\([()[\]])/g, '\\$1');
 
-      // Normalize common math formats into MathJax delimiters.
-      source = source.replace(/^([ \\t]*)\\[([ \\t]*)([^\\n]*?)([ \\t]*)\\]([ \\t]*)$/gm, (match, a, b, equation, c, d) => {
-        return /(?:=|\\\\frac|\\\\sqrt|\\\\pm|\\\\sum|\\\\int|\\\\lim|\\\\alpha|\\\\beta|\\\\cdot|\\\\times|\\\\div)/.test(equation)
-          ? a + '\\\\[ ' + equation.trim() + ' \\\\]' + d
-          : match;
-      });
-      source = source.replace(/^([ \\t]*)\\[([ \\t]*)([^\\n]*?)([ \\t]*)\\]([ \\t]*)$/gm, (match, a, b, equation, c, d) => {
-        return /(?:=|\\\\frac|\\\\sqrt|\\\\pm|\\\\sum|\\\\int|\\\\lim|\\\\alpha|\\\\beta|\\\\cdot|\\\\times|\\\\div)/.test(equation)
-          ? a + '\\\\[ ' + equation.trim() + ' \\\\]' + d
+      // Convert standalone square-bracket equation lines into display math.
+      source = source.replace(/^([ \t]*)\[\s*([^\n]*?)\s*\]([ \t]*)$/gm, (match, before, equation, after) => {
+        return /(?:=|\\frac|\\sqrt|\\pm|\\sum|\\int|\\lim|\\alpha|\\beta|\\cdot|\\times|\\div)/.test(equation)
+          ? before + '\\[' + equation.trim() + '\\]' + after
           : match;
       });
 
-      // Convert single-line dollar math to MathJax syntax when present.
-      source = source.replace(/\\$\\$([\\s\\S]+?)\\$\\$/g, (m, equation) => '\\\\[ ' + equation.trim() + ' \\\\]');
-      source = source.replace(/(^|[^\\\\])\\$([^\\n$]+)\\$(?!\\$)/g, (m, prefix, equation) => prefix + '\\\\(' + equation.trim() + '\\\\)');
+      // Normalize dollar-delimited math from models or pasted prompts.
+      source = source.replace(/\$\$([\s\S]+?)\$\$/g, (match, equation) => '\\[' + equation.trim() + '\\]');
+      source = source.replace(/(^|[^\\])\$([^\n$]+)\$(?!\$)/g, (match, prefix, equation) => prefix + '\\(' + equation.trim() + '\\)');
 
-      // Keep math out of Markdown parsing. Display expressions are restored as
-      // block elements so Markdown cannot split or corrupt their delimiters.
+      // Protect TeX from Markdown. Restore display equations as block elements.
       const mathSegments = [];
-      source = source.replace(/\\\\\\[([\\s\\S]*?)\\\\\\]|\\\\\\(([\\s\\S]*?)\\\\\\)/g, (match) => {
-        const isDisplay = match.startsWith('\\\\[');
+      source = source.replace(/\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)/g, (match) => {
+        const isDisplay = match.startsWith('\\[');
         const token = 'NEXAMATHSEGMENT' + mathSegments.length + 'TOKEN';
-        mathSegments.push({ token, markup: isDisplay
-          ? '<div class="math-display">' + match + '</div>'
-          : match });
-        return '\\n' + token + '\\n';
+        mathSegments.push({
+          token,
+          markup: isDisplay ? '<div class="math-display">' + match + '</div>' : match
+        });
+        return '\n' + token + '\n';
       });
 
       let html = window.marked
         ? marked.parse(source)
-        : '<p>' + escapeHtml(source).replace(/\\n/g, '<br>') + '</p>';
+        : '<p>' + escapeHtml(source).replace(/\n/g, '<br>') + '</p>';
 
       mathSegments.forEach(({ token, markup }) => {
         html = html.replace('<p>' + token + '</p>', markup);
