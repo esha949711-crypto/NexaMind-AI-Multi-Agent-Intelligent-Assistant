@@ -1,71 +1,88 @@
-// Vercel serverless endpoint. The Gemini API key stays on the server.
-// Uses Google's Interactions API with Gemini 3.5 Flash-Lite.
+// Secure Vercel serverless endpoint for NexaMind AI chat.
+// Keep GEMINI_API_KEY in Vercel Environment Variables; never expose it in the browser.
 module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed. Use POST.' });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || !apiKey.trim()) {
+  if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
     return res.status(503).json({
-      error: 'Server configuration error: GEMINI_API_KEY is missing from this Vercel deployment. Add it to the Production environment and redeploy.'
+      error: 'GEMINI_API_KEY is missing. Add it in Vercel → Project Settings → Environment Variables (Production), then redeploy.'
     });
   }
 
   try {
-    const body = req.body || {};
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
     const contents = Array.isArray(body.contents) ? body.contents : [];
     if (!contents.length || contents.length > 24) {
-      return res.status(400).json({ error: 'A valid conversation with up to 24 messages is required.' });
+      return res.status(400).json({ error: 'A conversation with 1–24 messages is required.' });
     }
 
-    const safeContents = contents.map((item) => {
+    const turns = contents.map((item) => {
       const role = item && item.role === 'model' ? 'assistant' : 'user';
-      const message = Array.isArray(item && item.parts)
-        ? item.parts.map(part => typeof part.text === 'string' ? part.text : '').join('\n')
-        : '';
-      return { role, text: message.slice(0, 20000) };
-    }).filter(item => item.text.trim());
+      const parts = Array.isArray(item && item.parts) ? item.parts : [];
+      const text = parts.map(part => part && typeof part.text === 'string' ? part.text : '').filter(Boolean).join('\n').trim();
+      return { role, text: text.slice(0, 20000) };
+    }).filter(turn => turn.text);
 
-    if (!safeContents.length || safeContents[safeContents.length - 1].role !== 'user') {
+    if (!turns.length || turns[turns.length - 1].role !== 'user') {
       return res.status(400).json({ error: 'The latest message must be a non-empty user message.' });
     }
 
-    const systemText = body.systemInstruction && Array.isArray(body.systemInstruction.parts)
-      ? body.systemInstruction.parts.map(part => part.text || '').join('\n').slice(0, 12000)
-      : 'You are NexaMind AI, a helpful and accurate assistant. Answer the exact question, distinguish facts from uncertainty, do not invent information, and ask a concise clarification when essential details are missing.';
+    const systemParts = body.systemInstruction && Array.isArray(body.systemInstruction.parts)
+      ? body.systemInstruction.parts
+      : [];
+    const systemText = systemParts
+      .map(part => part && typeof part.text === 'string' ? part.text : '')
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 12000) ||
+      'You are NexaMind AI. Answer the latest user request accurately, clearly, and directly.';
 
-    // The frontend currently sends role-based history. Convert it into a clear
-    // transcript so the Interactions API receives the full context in one input.
-    const transcript = safeContents.map(item =>
-      (item.role === 'assistant' ? 'Assistant' : 'User') + ':\n' + item.text
+    // Interactions API accepts the prompt and system instruction as separate fields.
+    // The frontend provides the last 24 turns; pass them as a clear transcript.
+    const transcript = turns.map(turn =>
+      (turn.role === 'assistant' ? 'Assistant' : 'User') + ':\n' + turn.text
     ).join('\n\n');
 
-    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey.trim()
-      },
-      body: JSON.stringify({
-        model: 'gemini-3.5-flash-lite',
-        system_instruction: systemText,
-        input: transcript
-      })
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 55000);
+
+    let upstream;
+    try {
+      upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim()
+        },
+        body: JSON.stringify({
+          model: 'gemini-3.5-flash-lite',
+          input: transcript,
+          system_instruction: systemText,
+          store: false
+        }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      const message = data && data.error && data.error.message
+      const detail = data && data.error && data.error.message
         ? data.error.message
-        : 'The Gemini Interactions API rejected the request.';
+        : (data && data.message) || 'Gemini rejected the request.';
       const status = upstream.status === 401 || upstream.status === 403 ? 502
         : upstream.status === 429 ? 429
         : upstream.status >= 500 ? 502
-        : upstream.status;
+        : 400;
       return res.status(status).json({
-        error: 'Gemini API error (' + upstream.status + '): ' + message
+        error: 'Gemini API error: ' + detail
       });
     }
 
@@ -77,18 +94,21 @@ module.exports = async function handler(req, res) {
           .map(part => part.text)
           .join('\n')
           .trim()
-      : '';
+      : (typeof data.output_text === 'string' ? data.output_text.trim() : '');
 
     if (!answer) {
       return res.status(502).json({
-        error: 'Gemini completed the request but returned no text. Please try again or rephrase your question.'
+        error: 'Gemini returned no text. Check the model access and API quota, then try again.'
       });
     }
 
     return res.status(200).json({ text: answer });
   } catch (error) {
-    return res.status(500).json({
-      error: 'The server could not complete the Gemini request. Please try again.'
+    const timedOut = error && error.name === 'AbortError';
+    return res.status(timedOut ? 504 : 500).json({
+      error: timedOut
+        ? 'The AI request timed out. Please try again.'
+        : 'The chat server could not complete the request. Please check the Vercel function logs.'
     });
   }
 };
