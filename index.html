@@ -3021,7 +3021,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       return ['Go deeper into the key concepts', 'Give me a practical real-world example', 'Summarize this in a quick checklist'];
     }
 
-    async async function processUserMessage(userText) {
+    async function processUserMessage(userText) {
       const conv = state.conversations.find(c => c.id === state.activeConversationId);
       if (!conv) return;
 
