@@ -65,7 +65,7 @@ The design focuses on readability, visual consistency, modern dashboard componen
 - Marked.js – Markdown rendering
 - Google Fonts – Inter and JetBrains Mono typography
 - Vercel Serverless Functions – Secure server-side Gemini API proxy
-- Gemini 3.5 Flash-Lite – Language model inference through the Gemini Interactions API
+- Gemini 3.5 Flash – Language model inference through the Gemini Interactions API
 
 ## 📁 Project Structure
 
@@ -114,7 +114,7 @@ The interface demonstrates a multi-agent workflow through the following conceptu
 4. The workspace provides the conversational interface.
 5. Conversation management organizes session threads.
 
-**AI implementation:** The chat interface calls the server-side Vercel Function at `/api/chat`. The function sends requests to Gemini 3.5 Flash-Lite through the Gemini Interactions API and keeps the API key on the server. Requests are stateless (`store: false`); the browser sends recent conversation turns to the server for context. Single-agent and multi-agent chat use explicit accuracy and latest-question instructions. Conversation history is supplied for genuine follow-ups, while self-contained new questions are prioritized.
+**AI implementation:** The chat interface calls the server-side Vercel Function at `/api/chat`. The function sends requests to Gemini 3.5 Flash through the Gemini Interactions API and keeps the API key on the server. Requests use stateless (`store: false`) structured Interactions API steps; the server preserves each user and assistant turn so follow-up questions retain their conversational context. Single-agent and multi-agent chat use explicit accuracy and latest-question instructions. Conversation history is supplied for genuine follow-ups, while self-contained new questions are prioritized.
 
 **Deployment requirement:** Set `GEMINI_API_KEY` in Vercel → Project Settings → Environment Variables for the Production (and Preview, if needed) environment, then redeploy. Never place the key in `index.html` or commit it to GitHub. Without this environment variable, chat requests return a configuration error instead of a fabricated fallback answer. If chat still fails after redeployment, open Vercel → Deployments → latest deployment → Functions → `api/chat` → Logs to view the exact server-side error. Do not paste your API key into GitHub, chat messages, or frontend code.
 
