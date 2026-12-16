@@ -22,14 +22,26 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: 'A conversation with 1–24 messages is required.' });
     }
 
-    const turns = contents.map((item) => {
-      const role = item && item.role === 'model' ? 'assistant' : 'user';
+    // The Interactions API stateless mode requires structured Step objects.
+    // Preserve user_input and model_output roles instead of flattening the chat.
+    const inputSteps = contents.map((item) => {
+      const role = item && item.role === 'model' ? 'model_output' : 'user_input';
       const parts = Array.isArray(item && item.parts) ? item.parts : [];
-      const text = parts.map(part => part && typeof part.text === 'string' ? part.text : '').filter(Boolean).join('\n').trim();
-      return { role, text: text.slice(0, 20000) };
-    }).filter(turn => turn.text);
+      const text = parts
+        .map(part => part && typeof part.text === 'string' ? part.text : '')
+        .filter(Boolean)
+        .join('\n')
+        .trim()
+        .slice(0, 20000);
 
-    if (!turns.length || turns[turns.length - 1].role !== 'user') {
+      if (!text) return null;
+      return {
+        type: role,
+        content: [{ type: 'text', text }]
+      };
+    }).filter(Boolean);
+
+    if (!inputSteps.length || inputSteps[inputSteps.length - 1].type !== 'user_input') {
       return res.status(400).json({ error: 'The latest message must be a non-empty user message.' });
     }
 
@@ -41,13 +53,12 @@ module.exports = async function handler(req, res) {
       .filter(Boolean)
       .join('\n')
       .slice(0, 12000) ||
-      'You are NexaMind AI. Answer the latest user request accurately, clearly, and directly.';
+      'You are NexaMind AI. Answer naturally, accurately, and directly.';
 
-    // Interactions API accepts the prompt and system instruction as separate fields.
-    // The frontend provides the last 24 turns; pass them as a clear transcript.
-    const transcript = turns.map(turn =>
-      (turn.role === 'assistant' ? 'Assistant' : 'User') + ':\n' + turn.text
-    ).join('\n\n');
+    const requestedTemperature = body.generationConfig && Number(body.generationConfig.temperature);
+    const generationConfig = Number.isFinite(requestedTemperature)
+      ? { temperature: Math.max(0, Math.min(1.5, requestedTemperature)) }
+      : { temperature: 0.7 };
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 55000);
@@ -61,9 +72,10 @@ module.exports = async function handler(req, res) {
           'x-goog-api-key': apiKey.trim()
         },
         body: JSON.stringify({
-          model: 'gemini-3.5-flash-lite',
-          input: transcript,
+          model: 'gemini-3.5-flash',
+          input: inputSteps,
           system_instruction: systemText,
+          generation_config: generationConfig,
           store: false
         }),
         signal: controller.signal
@@ -81,9 +93,7 @@ module.exports = async function handler(req, res) {
         : upstream.status === 429 ? 429
         : upstream.status >= 500 ? 502
         : 400;
-      return res.status(status).json({
-        error: 'Gemini API error: ' + detail
-      });
+      return res.status(status).json({ error: 'Gemini API error: ' + detail });
     }
 
     const answer = Array.isArray(data.steps)
