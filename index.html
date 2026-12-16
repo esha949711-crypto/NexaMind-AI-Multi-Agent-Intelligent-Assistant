@@ -2829,6 +2829,11 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         return;
       }
 
+      // Preserve the reader's position while messages are re-rendered.
+      // Only follow new output when the reader was already near the bottom.
+      const wasNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 96;
+      const previousScrollTop = container.scrollTop;
+
       container.innerHTML = conv.messages.map((msg, idx) => {
         if (msg.role === 'user') {
           return `
@@ -2940,7 +2945,11 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         `;
       }).join('');
 
-      container.scrollTop = container.scrollHeight;
+      if (wasNearBottom) {
+        container.scrollTop = container.scrollHeight;
+      } else {
+        container.scrollTop = previousScrollTop;
+      }
       refreshIcons();
       if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
         MathJax.startup.promise.then(() => {
@@ -3065,7 +3074,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       renderSuggestedPrompts(chosenAgent);
 
       document.getElementById('chat-routing-trace').textContent =
-        `Active Flow: USER QUERY → ${chosenAgent.name.toUpperCase()} → GEMINI 3.5 FLASH-LITE INFERENCE...`;
+        `Active Flow: USER QUERY → ${chosenAgent.name.toUpperCase()} → GEMINI 3.5 FLASH INFERENCE...`;
 
       // Show animated typing indicator
       const container = document.getElementById('chat-messages-container');
@@ -3248,7 +3257,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
         }],
         systemInstruction: {
           parts: [{
-            text: 'You are the NexaMind Swarm Lead Synthesizer. Answer only the original user request. Integrate relevant specialist findings without unrelated content. Never invent missing findings, sources, calculations, or code behavior. If a specialist failed, state that its part could not be completed rather than guessing. Keep the answer proportionate to the request and use clear Markdown.'
+            text: 'You are the NexaMind Swarm Lead Synthesizer. Answer only the original user request. Integrate relevant specialist findings without unrelated content. Never invent missing findings, sources, calculations, or code behavior. If a specialist failed, state that its part could not be completed rather than guessing. Keep the answer proportionate to the request and use clear, natural language with clean standard Markdown. Avoid decorative symbols, emojis, raw LaTeX delimiters, escaped formatting, JSON fragments, repeated headings, and unnecessary separators. Write mathematical expressions in standard readable notation and use Markdown code fences only for actual code.'
           }]
         },
         generationConfig: { temperature: 0.5 }
