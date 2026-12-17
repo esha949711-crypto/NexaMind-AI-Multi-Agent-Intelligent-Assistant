@@ -3113,13 +3113,18 @@ Write the answer in a polished, readable solution-book style. Correctness and un
             body: JSON.stringify(payload)
           });
           const result = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(result.error || `AI service returned HTTP ${response.status}`);
+          if (!response.ok) {
+            const requestError = new Error(result.error || `AI service returned HTTP ${response.status}`);
+            requestError.status = response.status;
+            throw requestError;
+          }
           if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('The AI service returned an empty response.');
           return result.text.trim();
         } catch (err) {
           lastError = err;
-          if (attempt === maxRetries) break;
-          await new Promise(res => setTimeout(res, 700 * Math.pow(2, attempt)));
+          const retryable = !err.status || [429, 500, 502, 503, 504].includes(err.status);
+          if (attempt === maxRetries || !retryable) break;
+          await new Promise(res => setTimeout(res, 800 * Math.pow(2, attempt)));
         }
       }
       throw lastError || new Error('Unable to reach the AI service.');
@@ -3166,10 +3171,24 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       const shouldRunSwarm = state.routingMode === 'swarm' || (state.routingMode === 'auto' && classification.isMultiDomain);
 
       if (shouldRunSwarm) {
-        await executeMultiAgentSwarm(conv, userText);
-        state.isGenerating = false;
-        if (sendBtn) sendBtn.disabled = false;
-        renderChatMessages(conv);
+        try {
+          await executeMultiAgentSwarm(conv, userText);
+        } catch (error) {
+          conv.messages.push({
+            role: 'assistant',
+            agentId: conv.agentId || 'general',
+            confidence: 'Service issue',
+            reason: 'The multi-agent workflow stopped unexpectedly.',
+            rawText: `**The multi-agent workflow could not finish.**\n\n${escapeHtml(error?.message || 'Please try again.')}`,
+            followUps: []
+          });
+          persistWorkspaceState();
+          showToast('The multi-agent workflow could not finish.');
+        } finally {
+          state.isGenerating = false;
+          if (sendBtn) sendBtn.disabled = false;
+          renderChatMessages(conv);
+        }
         return;
       }
 
