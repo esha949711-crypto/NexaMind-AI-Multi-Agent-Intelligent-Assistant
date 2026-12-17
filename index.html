@@ -3155,10 +3155,10 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       const text = String(message || '').trim().toLowerCase();
       if (!text) return false;
 
-      const words = text.split(/\\s+/).filter(Boolean);
-      const explicitFollowUp = /^(and|also|what about|how about|why is that|why does that|how does that|how do i|can you explain|could you explain|please explain|explain this|explain it|continue|go on|tell me more|more details|elaborate|expand on|make it|change it|rewrite it|shorten it|make it shorter|make it longer|simplify it|translate it|do the same|verify it|check it|show the steps|give another example|another example|give me an example|what do you mean|in simple words|in simpler words|step by step)\\b/.test(text);
-      const contextualReference = /\\b(it|this|that|these|those|they|them|above|previous|earlier|same answer|your answer|your example|the result|the formula|the code|the solution|the second step|first step)\\b/.test(text);
-      const shortContinuation = words.length <= 5 && /^(why|how|when|where|which|and|also|then|next|example|again|continue|simpler|shorter|longer|correct|incorrect)\\b/.test(text);
+      const words = text.split(/\s+/).filter(Boolean);
+      const explicitFollowUp = /^(and|also|what about|how about|why is that|why does that|how does that|how do i|can you explain|could you explain|please explain|explain this|explain it|continue|go on|tell me more|more details|elaborate|expand on|make it|change it|rewrite it|shorten it|make it shorter|make it longer|simplify it|translate it|do the same|verify it|check it|show the steps|give another example|another example|give me an example|what do you mean|in simple words|in simpler words|step by step)\b/.test(text);
+      const contextualReference = /\b(it|this|that|these|those|they|them|above|previous|earlier|same answer|your answer|your example|the result|the formula|the code|the solution|the second step|first step)\b/.test(text);
+      const shortContinuation = words.length <= 5 && /^(why|how|when|where|which|and|also|then|next|example|again|continue|simpler|shorter|longer|correct|incorrect)\b/.test(text);
       return explicitFollowUp || contextualReference || shortContinuation;
     }
 
