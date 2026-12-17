@@ -1411,7 +1411,7 @@
             </div>
             <div class="text-xs text-[#B8AACD] bg-[#090611] px-3.5 py-2.5 rounded-xl border border-[#35244D] flex items-center gap-2">
               <i data-lucide="database" class="w-4 h-4 text-[#C4B5FD] shrink-0"></i>
-              <span><strong class="text-[#F8F5FF]">Session Storage:</strong> Threads are synchronized in active browser memory for instant specialist switching and search.</span>
+              <span><strong class="text-[#F8F5FF]">Local Browser Storage:</strong> Conversations and workspace preferences are saved in this browser on this device.</span>
             </div>
           </div>
 
@@ -3212,7 +3212,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       renderSuggestedPrompts(chosenAgent);
 
       document.getElementById('chat-routing-trace').textContent =
-        `Active Flow: USER QUERY → ${chosenAgent.name.toUpperCase()} → GEMINI 3.5 FLASH INFERENCE...`;
+        `Active Flow: USER QUERY → ${chosenAgent.name.toUpperCase()} → GEMINI 3.8 FLASH INFERENCE...`;
 
       // Show animated typing indicator
       const container = document.getElementById('chat-messages-container');
