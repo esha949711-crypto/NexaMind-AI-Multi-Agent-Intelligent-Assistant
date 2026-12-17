@@ -3150,6 +3150,18 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       return ['Go deeper into the key concepts', 'Give me a practical real-world example', 'Summarize this in a quick checklist'];
     }
 
+    function isLikelyFollowUp(message, hasEarlierUserTurn) {
+      if (!hasEarlierUserTurn) return false;
+      const text = String(message || '').trim().toLowerCase();
+      if (!text) return false;
+
+      const words = text.split(/\\s+/).filter(Boolean);
+      const explicitFollowUp = /^(and|also|what about|how about|why is that|why does that|how does that|how do i|can you explain|could you explain|please explain|explain this|explain it|continue|go on|tell me more|more details|elaborate|expand on|make it|change it|rewrite it|shorten it|make it shorter|make it longer|simplify it|translate it|do the same|verify it|check it|show the steps|give another example|another example|give me an example|what do you mean|in simple words|in simpler words|step by step)\\b/.test(text);
+      const contextualReference = /\\b(it|this|that|these|those|they|them|above|previous|earlier|same answer|your answer|your example|the result|the formula|the code|the solution|the second step|first step)\\b/.test(text);
+      const shortContinuation = words.length <= 5 && /^(why|how|when|where|which|and|also|then|next|example|again|continue|simpler|shorter|longer|correct|incorrect)\\b/.test(text);
+      return explicitFollowUp || contextualReference || shortContinuation;
+    }
+
     async function processUserMessage(userText) {
       const conv = state.conversations.find(c => c.id === state.activeConversationId);
       if (!conv) return;
@@ -3194,13 +3206,9 @@ Write the answer in a polished, readable solution-book style. Correctness and un
 
       // Single-Agent Specialist Execution
       const priorUserMessages = conv.messages.slice(0, -1).filter(m => m.role === 'user');
-      // Carry context forward only for clearly dependent follow-up messages.
-      // A complete new question must start with a clean context window.
-      const trimmedUserText = userText.trim();
-      const isFollowUp = priorUserMessages.length > 0 &&
-        trimmedUserText.split(/\\s+/).length <= 10 &&
-        (/^(and|also|what about|how about|continue|make it|change it|that|this|it|same|shorter|longer|translate it|rewrite it|expand it|simplify it|do the same|verify it|show the steps|give another example|more details|elaborate|what do you mean|can you explain)\\b/i.test(trimmedUserText) ||
-         /^(why|how|explain|continue|verify|show the steps)[?.!]*$/i.test(trimmedUserText));
+      // Keep context for clear references and follow-up requests, but isolate
+      // complete new questions so an earlier topic cannot hijack the answer.
+      const isFollowUp = isLikelyFollowUp(userText, priorUserMessages.length > 0);
       const chosenAgent = state.routingMode === 'manual'
         ? SPECIALIST_AGENTS[state.manualAgentId]
         : (isFollowUp && classification.agent.id === 'general' ? SPECIALIST_AGENTS[conv.agentId] : classification.agent);
@@ -3238,12 +3246,29 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       // Avoid contaminating a new topic with unrelated previous answers.
       // Include recent turns only when the user's wording clearly depends on them.
       const contextMessages = isFollowUp
-        ? conv.messages.filter(m => m.role === 'user' || m.role === 'assistant').slice(-24)
+        ? conv.messages.filter(m =>
+            (m.role === 'user' && typeof m.text === 'string' && m.text.trim()) ||
+            (m.role === 'assistant' && typeof m.rawText === 'string' && m.rawText.trim() && m.confidence !== 'Service issue')
+          ).slice(-20)
         : [conv.messages[conv.messages.length - 1]];
-      const contents = contextMessages.map(m => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.role === 'user' ? m.text : (m.rawText || '') }]
-      }));
+      const contents = [];
+      contextMessages.forEach(message => {
+        const role = message.role === 'user' ? 'user' : 'model';
+        const text = (role === 'user' ? message.text : message.rawText).trim().slice(0, 12000);
+        if (!text) return;
+        const previous = contents[contents.length - 1];
+        if (previous && previous.role === role) {
+          previous.parts[0].text += '\\n\\n' + text;
+        } else {
+          contents.push({ role, parts: [{ text }] });
+        }
+      });
+      // Gemini conversations must begin with a user turn and end with the
+      // current user request. This also protects long threads after truncation.
+      while (contents.length && contents[0].role !== 'user') contents.shift();
+      if (!contents.length || contents[contents.length - 1].role !== 'user') {
+        contents.push({ role: 'user', parts: [{ text: userText }] });
+      }
 
       const tempMap = {
         'Gemini 3.8 Flash • Balanced': 0.7,
