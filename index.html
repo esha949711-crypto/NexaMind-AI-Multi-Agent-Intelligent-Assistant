@@ -1992,7 +1992,9 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         ? restoredWorkspace.activeConversationId
         : (restoredWorkspace ? restoredWorkspace.conversations[0].id : 'conv-swarm-1'),
       routingMode: 'swarm',
-      manualAgentId: 'coding',
+      manualAgentId: SPECIALIST_AGENTS[restoredWorkspace?.settings?.manualAgentId]
+        ? restoredWorkspace.settings.manualAgentId
+        : 'coding',
       defaultAutoRoute: restoredWorkspace?.settings?.defaultAutoRoute !== false,
       showRoutingBanner: restoredWorkspace?.settings?.showRoutingBanner !== false,
       smoothTyping: restoredWorkspace?.settings?.smoothTyping !== false,
@@ -3246,7 +3248,7 @@ RESPONSE QUALITY RULES:
 7. For calculations, verify arithmetic and preserve all signs, values, and units. For code, state assumptions and never claim testing that was not performed.
 8. Use clean standard Markdown. Avoid decorative symbols, emojis, excessive bold text, unnecessary headings, repeated labels, and separator lines. Do not place random symbols between sentences or solution steps.
 9. Do not add generic introductions, repeat the question, pad the answer, or append unsolicited suggestions. Keep simple answers concise and expand when the question requires detail.
-10. Never fabricate facts, sources, citations, calculations, or capabilities. If uncertain or missing information, say so clearly and ask one focused clarification when necessary.
+10. Never fabricate facts, sources, citations, calculations, or capabilities. If uncertain or missing information, say so clearly and ask one focused clarification when necessary.`
           }]
         },
         generationConfig: {
