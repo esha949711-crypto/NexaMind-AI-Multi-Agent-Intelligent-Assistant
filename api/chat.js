@@ -64,6 +64,7 @@ module.exports = async function handler(req, res) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 55000);
     let upstream;
+    let data;
     try {
       upstream = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
@@ -81,11 +82,10 @@ module.exports = async function handler(req, res) {
           signal: controller.signal
         }
       );
+      data = await upstream.json().catch(() => ({}));
     } finally {
       clearTimeout(timeout);
     }
-
-    const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       const detail = data && data.error && data.error.message
         ? data.error.message
