@@ -1991,13 +1991,13 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       activeConversationId: restoredWorkspace && restoredWorkspace.conversations.some(c => c.id === restoredWorkspace.activeConversationId)
         ? restoredWorkspace.activeConversationId
         : (restoredWorkspace ? restoredWorkspace.conversations[0].id : 'conv-swarm-1'),
-      routingMode: 'swarm',
+      routingMode: 'auto',
       manualAgentId: SPECIALIST_AGENTS[restoredWorkspace?.settings?.manualAgentId]
         ? restoredWorkspace.settings.manualAgentId
         : 'coding',
       defaultAutoRoute: restoredWorkspace?.settings?.defaultAutoRoute !== false,
       showRoutingBanner: restoredWorkspace?.settings?.showRoutingBanner !== false,
-      smoothTyping: restoredWorkspace?.settings?.smoothTyping !== false,
+      smoothTyping: false,
       ambientGlow: restoredWorkspace?.settings?.ambientGlow !== false,
       compactUi: restoredWorkspace?.settings?.compactUi === true,
       isGenerating: false,
