@@ -17,15 +17,13 @@ module.exports = async function handler(req, res) {
 
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const contents = Array.isArray(body.contents) ? body.contents : [];
-    if (!contents.length || contents.length > 24) {
+    const incoming = Array.isArray(body.contents) ? body.contents : [];
+    if (!incoming.length || incoming.length > 24) {
       return res.status(400).json({ error: 'A conversation with 1–24 messages is required.' });
     }
 
-    // The Interactions API stateless mode requires structured Step objects.
-    // Preserve user_input and model_output roles instead of flattening the chat.
-    const inputSteps = contents.map((item) => {
-      const role = item && item.role === 'model' ? 'model_output' : 'user_input';
+    const contents = incoming.map((item) => {
+      const role = item && item.role === 'model' ? 'model' : 'user';
       const parts = Array.isArray(item && item.parts) ? item.parts : [];
       const text = parts
         .map(part => part && typeof part.text === 'string' ? part.text : '')
@@ -33,15 +31,10 @@ module.exports = async function handler(req, res) {
         .join('\n')
         .trim()
         .slice(0, 20000);
-
-      if (!text) return null;
-      return {
-        type: role,
-        content: [{ type: 'text', text }]
-      };
+      return text ? { role, parts: [{ text }] } : null;
     }).filter(Boolean);
 
-    if (!inputSteps.length || inputSteps[inputSteps.length - 1].type !== 'user_input') {
+    if (!contents.length || contents[contents.length - 1].role !== 'user') {
       return res.status(400).json({ error: 'The latest message must be a non-empty user message.' });
     }
 
@@ -56,30 +49,38 @@ module.exports = async function handler(req, res) {
       'You are NexaMind AI. Answer naturally, accurately, and directly.';
 
     const requestedTemperature = body.generationConfig && Number(body.generationConfig.temperature);
-    const generationConfig = Number.isFinite(requestedTemperature)
-      ? { temperature: Math.max(0, Math.min(1.5, requestedTemperature)) }
-      : { temperature: 0.7 };
+    const temperature = Number.isFinite(requestedTemperature)
+      ? Math.max(0, Math.min(1.5, requestedTemperature))
+      : 0.7;
+
+    // Use Gemini's standard generateContent request shape. This preserves the
+    // complete user/model text turns supplied by the browser without converting
+    // them into incomplete Interactions API step objects.
+    const model = (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
+    if (!/^[A-Za-z0-9._-]+$/.test(model)) {
+      return res.status(500).json({ error: 'GEMINI_MODEL contains unsupported characters.' });
+    }
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 55000);
-
     let upstream;
     try {
-      upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey.trim()
-        },
-        body: JSON.stringify({
-          model: 'gemini-3.5-flash',
-          input: inputSteps,
-          system_instruction: systemText,
-          generation_config: generationConfig,
-          store: false
-        }),
-        signal: controller.signal
-      });
+      upstream = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim()
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemText }] },
+            contents,
+            generationConfig: { temperature }
+          }),
+          signal: controller.signal
+        }
+      );
     } finally {
       clearTimeout(timeout);
     }
@@ -88,7 +89,7 @@ module.exports = async function handler(req, res) {
     if (!upstream.ok) {
       const detail = data && data.error && data.error.message
         ? data.error.message
-        : (data && data.message) || 'Gemini rejected the request.';
+        : 'Gemini rejected the request.';
       const status = upstream.status === 401 || upstream.status === 403 ? 502
         : upstream.status === 429 ? 429
         : upstream.status >= 500 ? 502
@@ -96,19 +97,24 @@ module.exports = async function handler(req, res) {
       return res.status(status).json({ error: 'Gemini API error: ' + detail });
     }
 
-    const answer = Array.isArray(data.steps)
-      ? data.steps
-          .filter(step => step && step.type === 'model_output' && Array.isArray(step.content))
-          .flatMap(step => step.content)
-          .filter(part => part && part.type === 'text' && typeof part.text === 'string')
+    const candidate = Array.isArray(data.candidates) ? data.candidates[0] : null;
+    const answer = candidate && candidate.content && Array.isArray(candidate.content.parts)
+      ? candidate.content.parts
+          .filter(part => part && typeof part.text === 'string')
           .map(part => part.text)
           .join('\n')
           .trim()
-      : (typeof data.output_text === 'string' ? data.output_text.trim() : '');
+      : '';
 
     if (!answer) {
+      const reason = candidate && candidate.finishReason
+        ? ' Gemini finish reason: ' + candidate.finishReason + '.'
+        : '';
+      const block = data.promptFeedback && data.promptFeedback.blockReason
+        ? ' Prompt block reason: ' + data.promptFeedback.blockReason + '.'
+        : '';
       return res.status(502).json({
-        error: 'Gemini returned no text. Check the model access and API quota, then try again.'
+        error: 'Gemini returned no text.' + reason + block + ' Check model access, safety feedback, and API quota.'
       });
     }
 
