@@ -2420,7 +2420,13 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       };
 
       rules.forEach(rule => {
-        const matched = rule.keywords.filter(kw => text.includes(kw));
+        const matched = rule.keywords.filter(kw => {
+          const index = text.indexOf(kw);
+          if (index < 0) return false;
+          const before = index === 0 ? ' ' : text[index - 1];
+          const after = text[index + kw.length] || ' ';
+          return /[^a-z0-9]/i.test(before) && /[^a-z0-9]/i.test(after);
+        });
         if (matched.length > 0) {
           matchedDomains.push({ id: rule.id, score: matched.length, intent: rule.intent });
         }
@@ -2430,7 +2436,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       });
 
       matchedDomains.sort((a, b) => b.score - a.score);
-      const isMultiDomain = matchedDomains.length >= 2 || (text.includes(' and ') && text.length > 55 && matchedDomains.length >= 1);
+      const isMultiDomain = matchedDomains.length >= 2;
 
       const confidence = best.score === 0 ? '89%' : `${Math.min(99, 90 + best.score * 3)}%`;
       return {
@@ -3258,7 +3264,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         if (!text) return;
         const previous = contents[contents.length - 1];
         if (previous && previous.role === role) {
-          previous.parts[0].text += '\\n\\n' + text;
+          previous.parts[0].text += '\n\n' + text;
         } else {
           contents.push({ role, parts: [{ text }] });
         }
