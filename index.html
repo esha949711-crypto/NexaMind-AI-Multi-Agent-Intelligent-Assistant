@@ -1747,6 +1747,7 @@ Understand the exact question before answering. Use the following style:
 - Do not add decorative symbols, emojis, arrows, check marks, ornamental bullets, or separators. Use ordinary numbering only when the steps need numbering.
 - Explain enough for the student to follow the reasoning, but do not repeat the same calculation or add filler.
 - Preserve the exact coefficients, signs, units, and conditions in the question. Recheck arithmetic and verify the result when practical.
+- For algebra solutions, show equations as clean, rendered textbook mathematics. Use one equation per line; do not wrap equations in literal square brackets, code fences, or quotation marks. Use only valid \\( ... \\) for inline math and \\[ ... \\] for display math.
 - For proofs, justify each step. For definitions, be precise. For word problems, define variables before forming equations.
 - If the question is unclear, ask one focused question instead of guessing. Never invent facts or results.
 
@@ -3059,13 +3060,14 @@ Write the answer in a polished, readable solution-book style. Correctness and un
 
       // Single-Agent Specialist Execution
       const priorUserMessages = conv.messages.slice(0, -1).filter(m => m.role === 'user');
+      // Carry context forward only for clearly dependent follow-up messages.
+      // A complete new question must start with a clean context window.
       const isFollowUp = priorUserMessages.length > 0 &&
-        classification.agent.id === 'general' &&
-        userText.trim().split(/\\s+/).length <= 8 &&
-        /^(and|also|what about|why|how about|explain|continue|make it|change it|that|this|it|same|shorter|longer|translate|rewrite|expand|simplify)\\b/i.test(userText.trim());
+        userText.trim().split(/\\s+/).length <= 9 &&
+        /^(and|also|what about|how about|continue|make it|change it|that|this|it|same|shorter|longer|translate it|rewrite it|expand it|simplify it|do the same|verify it|show the steps|give another example)\\b/i.test(userText.trim());
       const chosenAgent = state.routingMode === 'manual'
         ? SPECIALIST_AGENTS[state.manualAgentId]
-        : (isFollowUp ? SPECIALIST_AGENTS[conv.agentId] : classification.agent);
+        : (isFollowUp && classification.agent.id === 'general' ? SPECIALIST_AGENTS[conv.agentId] : classification.agent);
 
       conv.agentId = chosenAgent.id;
       state.manualAgentId = chosenAgent.id;
@@ -3097,13 +3099,15 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       container.scrollTop = container.scrollHeight;
       refreshIcons();
 
-      const contents = conv.messages
-        .filter(m => m.role === 'user' || m.role === 'assistant')
-        .slice(-24)
-        .map(m => ({
-          role: m.role === 'user' ? 'user' : 'model',
-          parts: [{ text: m.role === 'user' ? m.text : (m.rawText || '') }]
-        }));
+      // Avoid contaminating a new topic with unrelated previous answers.
+      // Include recent turns only when the user's wording clearly depends on them.
+      const contextMessages = isFollowUp
+        ? conv.messages.filter(m => m.role === 'user' || m.role === 'assistant').slice(-24)
+        : [conv.messages[conv.messages.length - 1]];
+      const contents = contextMessages.map(m => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.role === 'user' ? m.text : (m.rawText || '') }]
+      }));
 
       const tempMap = {
         'Gemini 3.5 Flash • Balanced': 0.7,
