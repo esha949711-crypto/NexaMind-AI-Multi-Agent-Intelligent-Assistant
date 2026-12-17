@@ -2229,6 +2229,18 @@ Write the answer in a polished, readable solution-book style. Correctness and un
     }
 
     function switchDashboardTab(tabId) {
+      const allowedTabs = ['overview', 'workspace', 'agents', 'capabilities', 'conversations', 'architecture', 'settings', 'about'];
+      if (!allowedTabs.includes(tabId)) {
+        showToast('This workspace section is not available.');
+        return;
+      }
+
+      const target = document.getElementById(`sec-${tabId}`);
+      if (!target) {
+        showToast('This section could not be loaded. Please refresh the workspace.');
+        return;
+      }
+
       state.activeTab = tabId;
       toggleDashboardSidebar(false);
       renderDashboardSidebar();
@@ -2237,12 +2249,9 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         sec.classList.add('hidden');
         sec.classList.remove('animate-section-in');
       });
-      const target = document.getElementById(`sec-${tabId}`);
-      if (target) {
-        target.classList.remove('hidden');
-        void target.offsetWidth;
-        target.classList.add('animate-section-in');
-      }
+      target.classList.remove('hidden');
+      void target.offsetWidth;
+      target.classList.add('animate-section-in');
 
       const tabMeta = {
         overview: { title: 'Welcome to Your Intelligent Workspace', sub: 'Overview • Quantum Purple Multi-Agent Command Center' },
@@ -2254,14 +2263,53 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         settings: { title: 'Settings, Security & Responsible AI', sub: 'Workspace Preferences & 8 Governance Pillars' },
         about: { title: 'About NexaMind AI', sub: 'Project Vision & Core Objectives' }
       };
-      const meta = tabMeta[tabId] || tabMeta.overview;
+      const meta = tabMeta[tabId];
       const headingEl = document.getElementById('topbar-heading');
       const subEl = document.getElementById('topbar-subtitle');
       if (headingEl) headingEl.textContent = meta.title;
       if (subEl) subEl.textContent = meta.sub;
 
-      if (tabId === 'overview') renderOverview();
-      if (tabId === 'conversations') renderConversationsManager();
+      // Re-render each section when opened so its content never depends on
+      // whether another section happened to initialize it earlier.
+      switch (tabId) {
+        case 'overview':
+          renderOverview();
+          break;
+        case 'workspace':
+          if (state.activeConversationId) loadConversationIntoWorkspace(state.activeConversationId);
+          else renderWorkspaceThreadList();
+          break;
+        case 'agents':
+          renderAgentsDirectory();
+          break;
+        case 'capabilities':
+          renderCapabilitiesGrid();
+          break;
+        case 'conversations':
+          renderConversationsManager();
+          break;
+        case 'architecture':
+          renderArchitectureDiagram();
+          renderTechStackGrid();
+          break;
+        case 'settings': {
+          const autoBtn = document.getElementById('pref-route-auto');
+          const manualBtn = document.getElementById('pref-route-manual');
+          const agentSelect = document.getElementById('pref-default-agent');
+          const modelSelect = document.getElementById('pref-model-select');
+          if (autoBtn && manualBtn) {
+            autoBtn.className = state.defaultAutoRoute
+              ? 'py-2 px-3 rounded-lg bg-[#8B5CF6] text-[#F8F5FF] font-semibold transition'
+              : 'py-2 px-3 rounded-lg bg-[#19112B] text-[#B8AACD] font-semibold transition';
+            manualBtn.className = !state.defaultAutoRoute
+              ? 'py-2 px-3 rounded-lg bg-[#A855F7] text-[#F8F5FF] font-semibold transition'
+              : 'py-2 px-3 rounded-lg bg-[#19112B] text-[#B8AACD] font-semibold transition';
+          }
+          if (agentSelect) agentSelect.value = state.manualAgentId;
+          if (modelSelect) modelSelect.value = state.selectedModel;
+          break;
+        }
+      }
       refreshIcons();
     }
 
