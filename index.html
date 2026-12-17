@@ -1928,15 +1928,51 @@ Write the answer in a polished, readable solution-book style. Correctness and un
     ];
 
     // =========================================================================
-    // 3. APPLICATION STATE
+    // 3. APPLICATION STATE & LOCAL CONVERSATION STORAGE
     // =========================================================================
+    const WORKSPACE_STORAGE_KEY = 'nexamind_workspace_v1';
+
+    function restoreWorkspaceState() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(WORKSPACE_STORAGE_KEY) || 'null');
+        if (!saved || !Array.isArray(saved.conversations)) return null;
+        const conversations = saved.conversations.filter(conv =>
+          conv && typeof conv.id === 'string' && Array.isArray(conv.messages)
+        );
+        return conversations.length ? {
+          conversations,
+          activeConversationId: saved.activeConversationId
+        } : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function persistWorkspaceState() {
+      try {
+        const safeConversations = state.conversations.slice(0, 40).map(conv => ({
+          ...conv,
+          messages: (conv.messages || []).slice(-80)
+        }));
+        localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify({
+          conversations: safeConversations,
+          activeConversationId: state.activeConversationId
+        }));
+      } catch (error) {
+        // Keep chat usable if browser storage is disabled or full.
+      }
+    }
+
+    const restoredWorkspace = restoreWorkspaceState();
     let state = {
       activeTab: 'overview',
       selectedDirectoryAgent: 'coding',
       selectedArchNodeIndex: 3,
       homeSandboxMode: 'auto',
-      conversations: JSON.parse(JSON.stringify(INITIAL_CONVERSATIONS)),
-      activeConversationId: 'conv-swarm-1',
+      conversations: restoredWorkspace ? restoredWorkspace.conversations : JSON.parse(JSON.stringify(INITIAL_CONVERSATIONS)),
+      activeConversationId: restoredWorkspace && restoredWorkspace.conversations.some(c => c.id === restoredWorkspace.activeConversationId)
+        ? restoredWorkspace.activeConversationId
+        : (restoredWorkspace ? restoredWorkspace.conversations[0].id : 'conv-swarm-1'),
       routingMode: 'swarm',
       manualAgentId: 'coding',
       defaultAutoRoute: true,
@@ -1963,6 +1999,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       renderArchitectureDiagram();
       renderTechStackGrid();
       loadConversationIntoWorkspace(state.activeConversationId);
+      persistWorkspaceState();
       refreshIcons();
     });
 
@@ -2675,6 +2712,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       });
       state.activeConversationId = newId;
       state.routingMode = mode;
+      persistWorkspaceState();
       loadConversationIntoWorkspace(newId);
       showToast('Started new conversation');
     }
@@ -2713,6 +2751,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
 
       state.activeConversationId = conv.id;
       state.routingMode = conv.routingMode;
+      persistWorkspaceState();
       state.manualAgentId = conv.agentId;
 
       renderWorkspaceThreadList();
@@ -2729,6 +2768,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       state.routingMode = mode;
       const conv = state.conversations.find(c => c.id === state.activeConversationId);
       if (conv) conv.routingMode = mode;
+      persistWorkspaceState();
       syncRoutingControlUI();
       const labels = {
         auto: 'Auto-Orchestrate enabled (single specialist or dynamic swarm)',
@@ -2746,6 +2786,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
         conv.agentId = agentId;
         conv.routingMode = 'manual';
       }
+      persistWorkspaceState();
       syncRoutingControlUI();
       renderSuggestedPrompts(SPECIALIST_AGENTS[agentId]);
       renderWorkspaceThreadList();
@@ -3045,6 +3086,7 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       }
 
       conv.messages.push({ role: 'user', text: userText });
+      persistWorkspaceState();
       renderChatMessages(conv);
 
       const classification = classifyIntent(userText);
@@ -3062,9 +3104,11 @@ Write the answer in a polished, readable solution-book style. Correctness and un
       const priorUserMessages = conv.messages.slice(0, -1).filter(m => m.role === 'user');
       // Carry context forward only for clearly dependent follow-up messages.
       // A complete new question must start with a clean context window.
+      const trimmedUserText = userText.trim();
       const isFollowUp = priorUserMessages.length > 0 &&
-        userText.trim().split(/\\s+/).length <= 9 &&
-        /^(and|also|what about|how about|continue|make it|change it|that|this|it|same|shorter|longer|translate it|rewrite it|expand it|simplify it|do the same|verify it|show the steps|give another example)\\b/i.test(userText.trim());
+        trimmedUserText.split(/\\s+/).length <= 10 &&
+        (/^(and|also|what about|how about|continue|make it|change it|that|this|it|same|shorter|longer|translate it|rewrite it|expand it|simplify it|do the same|verify it|show the steps|give another example|more details|elaborate|what do you mean|can you explain)\\b/i.test(trimmedUserText) ||
+         /^(why|how|explain|continue|verify|show the steps)[?.!]*$/i.test(trimmedUserText));
       const chosenAgent = state.routingMode === 'manual'
         ? SPECIALIST_AGENTS[state.manualAgentId]
         : (isFollowUp && classification.agent.id === 'general' ? SPECIALIST_AGENTS[conv.agentId] : classification.agent);
@@ -3155,6 +3199,7 @@ RESPONSE QUALITY RULES:
         };
 
         conv.messages.push(newMsg);
+        persistWorkspaceState();
         document.getElementById('chat-routing-trace').textContent =
           `Completed: USER QUERY → ${chosenAgent.name} → RESPONSE DELIVERED`;
 
@@ -3170,6 +3215,7 @@ RESPONSE QUALITY RULES:
           rawText: `**I couldn't generate a reliable answer.**\n\n${escapeHtml(err.message || 'The AI service is unavailable.')}\n\nPlease try again in a moment. If the issue continues, contact the site administrator.`,
           followUps: []
         });
+        persistWorkspaceState();
         document.getElementById('chat-routing-trace').textContent = 'AI request failed — no fallback answer was presented.';
         renderChatMessages(conv);
       } finally {
@@ -3201,6 +3247,7 @@ RESPONSE QUALITY RULES:
 
       conv.agentId = swarmMsg.agentId;
       conv.messages.push(swarmMsg);
+      persistWorkspaceState();
       renderWorkspaceThreadList();
       renderChatMessages(conv);
 
@@ -3245,6 +3292,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
         step.duration = elapsed;
         step.status = 'completed';
         priorFindings.push(`[${specialist.name} — ${step.task}]:\n${step.output}`);
+        persistWorkspaceState();
         renderChatMessages(conv);
       }
 
@@ -3284,6 +3332,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
         swarmMsg.rawText = finalSynthesis;
         renderChatMessages(conv);
       }
+      persistWorkspaceState();
     }
 
     async function streamTextReveal(conv, msgObj, fullText) {
@@ -3296,6 +3345,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
         await new Promise(r => setTimeout(r, 18));
       }
       msgObj.rawText = fullText;
+      persistWorkspaceState();
       renderChatMessages(conv);
     }
 
@@ -3500,6 +3550,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
         state.activeConversationId = state.conversations[0].id;
         loadConversationIntoWorkspace(state.activeConversationId);
       }
+      persistWorkspaceState();
       renderConversationsManager();
       renderWorkspaceThreadList();
       showToast('Conversation deleted');
@@ -3508,6 +3559,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
     function resetDemoConversations() {
       state.conversations = JSON.parse(JSON.stringify(INITIAL_CONVERSATIONS));
       state.activeConversationId = state.conversations[0].id;
+      persistWorkspaceState();
       renderConversationsManager();
       loadConversationIntoWorkspace(state.activeConversationId);
       showToast('Starter conversations restored');
@@ -3516,6 +3568,7 @@ Answer only the user's current request and your assigned part of it. Do not add 
     function clearAllHistoryToEmpty() {
       state.conversations = [];
       startNewConversation();
+      persistWorkspaceState();
       renderOverview();
       renderConversationsManager();
       showToast('Cleared all threads');
